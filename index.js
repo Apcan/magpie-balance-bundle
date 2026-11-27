@@ -199,6 +199,68 @@ async function snapshot(force, session) {
   return inFlight
 }
 
+async function readBody(req) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > 64 * 1024) throw new Error('request body too large')
+    chunks.push(chunk)
+  }
+  if (!chunks.length) return {}
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+}
+
+async function keyInfo() {
+  try {
+    const credentials = ctxRef?.get?.('credentials')
+    if (credentials && typeof credentials.describe === 'function') {
+      const info = await credentials.describe(KEY_REF)
+      return {
+        configured: !!(info && info.configured),
+        source: info?.source || '',
+        writable: !!(info && info.writable),
+      }
+    }
+  } catch {}
+  return { configured: !!(await resolveKey()), source: 'ambient', writable: false }
+}
+
+async function saveSettings(input) {
+  const result = { gateway: undefined, key: false }
+  // Gateway address: persist through the profile config editor (never by
+  // rewriting cordis.patch.yml by hand). An empty value clears the override
+  // so the existing fallback chain applies again.
+  if (Object.prototype.hasOwnProperty.call(input, 'gateway')) {
+    const raw = String(input.gateway ?? '').trim()
+    const entry = ctxRef?.fiber?.entry
+    const editor = ctxRef?.get?.('configEditor')
+    if (entry === undefined || editor === undefined || typeof editor.edit !== 'function') {
+      throw new Error('配置编辑器不可用，无法保存网关地址')
+    }
+    const value = raw || undefined
+    await editor.edit(entry, (current) => {
+      const next = { ...(current || {}) }
+      if (value) next.gateway = value
+      else delete next.gateway
+      return next
+    })
+    result.gateway = value || `${process.env.MAGPIE_GATEWAY || DEFAULT_GATEWAY} (默认)`
+  }
+  // API key: store in the DSH credential ref only. Never in config.
+  if (Object.prototype.hasOwnProperty.call(input, 'apiKey')) {
+    const value = String(input.apiKey ?? '')
+    const credentials = ctxRef?.get?.('credentials')
+    if (!credentials || typeof credentials.set !== 'function' || typeof credentials.unset !== 'function') {
+      throw new Error('凭据服务不可用，无法保存 API Key')
+    }
+    if (value.length > 0) await credentials.set(KEY_REF, value)
+    else await credentials.unset(KEY_REF)
+    result.key = true
+  }
+  return result
+}
+
 function writeJson(res, status, body) {
   const text = JSON.stringify(body)
   res.writeHead(status, {
@@ -229,16 +291,32 @@ function pathname(req) {
 
 async function handle(req, res) {
   if (!sameOrigin(req)) { writeJson(res, 403, { ok: false, error: 'cross-origin request rejected' }); return }
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
-    res.writeHead(405, { Allow: 'GET, HEAD', 'Cache-Control': 'no-store' }); res.end(); return
-  }
   const path = pathname(req)
+  const isSettings = path === `${ROUTE_PREFIX}/settings`
+  const allowed = isSettings ? (req.method === 'GET' || req.method === 'POST') : (req.method === 'GET' || req.method === 'HEAD')
+  if (!allowed) {
+    res.writeHead(405, { Allow: isSettings ? 'GET, POST' : 'GET, HEAD', 'Cache-Control': 'no-store' }); res.end(); return
+  }
   try {
     if (path === `${ROUTE_PREFIX}/health`) {
       writeJson(res, 200, {
         ok: true, pollMs, gateway, session: lastSessionId || null,
         quotaCached: !!quotaCache.data, quotaAgeMs: quotaCache.data ? Date.now() - quotaCache.at : null,
         keyConfigured: !!(await resolveKey()),
+      }); return
+    }
+    if (isSettings) {
+      if (req.method === 'POST') {
+        const input = await readBody(req)
+        const saved = await saveSettings(input)
+        writeJson(res, 200, { ok: true, ...saved, info: await keyInfo() }); return
+      }
+      writeJson(res, 200, {
+        ok: true,
+        gateway,
+        gatewayFromEnv: !!(process.env.MAGPIE_GATEWAY),
+        key: await keyInfo(),
+        pollMs,
       }); return
     }
     if (path === `${ROUTE_PREFIX}/snapshot`) {

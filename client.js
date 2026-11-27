@@ -27,6 +27,14 @@ window.__ModuleLoader__.load({
         resetNow: '即将重置', usedUp: '已耗尽',
         wCredits: '积分', wExtra: '额外积分', wTotal: '总积分',
         wDaily: '每日额度', wAddon: '附加积分', wTokens: ' Tokens',
+        settingsNav: 'Magpie 余额', settingsTitle: 'Magpie 余额设置',
+        settingsDesc: '设置网关地址和 API Key。留空保存即恢复默认：地址走环境变量/内置默认值，Key 走 DSH 凭据引用 MAGPIE_API_KEY。',
+        gatewayLabel: '网关地址', gatewayPlaceholder: '例：http://127.0.0.1:3425',
+        keyLabel: 'API Key', keyPlaceholder: '留空表示不修改；填新值保存到 DSH 凭据',
+        keyStatus: 'API Key 状态', keySet: '已配置', keyNotSet: '未配置', keySource: '来源',
+        sourceStored: '已存储', sourceEnv: '环境变量',
+        save: '保存设置', saved: '已保存', saving: '保存中…', clear: '清除网关覆盖',
+        saveFail: '保存失败', note: '注意：API Key 只保存在本机 DSH 凭据中，不写入插件配置，也不会上传到任何仓库。',
       },
       en: {
         title: 'Magpie balance', panel: 'Magpie balance',
@@ -46,6 +54,14 @@ window.__ModuleLoader__.load({
         resetNow: 'resets soon', usedUp: 'used up',
         wCredits: 'Credits', wExtra: 'Extra credits', wTotal: 'Total credits',
         wDaily: 'Daily pool', wAddon: 'Add-on credits', wTokens: ' tokens',
+        settingsNav: 'Magpie balance', settingsTitle: 'Magpie balance settings',
+        settingsDesc: 'Set the gateway URL and API key. Save empty to restore defaults: URL from env/built-in default, key from the DSH credential ref MAGPIE_API_KEY.',
+        gatewayLabel: 'Gateway URL', gatewayPlaceholder: 'e.g. http://127.0.0.1:3425',
+        keyLabel: 'API key', keyPlaceholder: 'Leave blank to keep; enter a new key to store in DSH credentials',
+        keyStatus: 'API key status', keySet: 'Configured', keyNotSet: 'Not configured', keySource: 'Source',
+        sourceStored: 'stored', sourceEnv: 'environment',
+        save: 'Save settings', saved: 'Saved', saving: 'Saving…', clear: 'Clear gateway override',
+        saveFail: 'Save failed', note: 'Note: the API key is stored only in local DSH credentials, never in plugin config or any repository.',
       },
     }
     let t = (key) => STRINGS.zh[key] || STRINGS.en[key] || key
@@ -161,6 +177,13 @@ window.__ModuleLoader__.load({
       .mbb-btn{border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);border-radius:8px;padding:5px 12px;font-size:12px;cursor:pointer;font-family:inherit}
       .mbb-btn:hover{background:var(--dsw-alias-interactive-bg-hover)}
       .mbb-btn:disabled{cursor:default;opacity:.6}
+       .mbb-set{max-width:560px}
+       .mbb-setrow{margin-bottom:14px}
+       .mbb-setlabel{display:block;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);margin-bottom:5px}
+       .mbb-setinput{width:100%;box-sizing:border-box;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;padding:8px 10px;font-size:13px;font-family:inherit}
+       .mbb-sethint{font-size:11px;color:var(--dsw-alias-label-tertiary);margin-top:4px;line-height:1.5}
+       .mbb-setstatus{font-size:12px;color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:8px 10px;background:var(--dsw-alias-bg-layer-2)}
+       .mbb-setok{color:var(--dsw-alias-state-success-primary)}
     `)
 
     function RefreshIcon() {
@@ -359,6 +382,101 @@ window.__ModuleLoader__.load({
         }, header, h('div', { className: 'mbb-body', key: 'body' }, ...body), foot))
     }
 
+    function SettingsPage() {
+      const [gateway, setGateway] = useState('')
+      const [apiKey, setApiKey] = useState('')
+      const [info, setInfo] = useState(null)
+      const [message, setMessage] = useState('')
+      const [busy, setBusy] = useState(false)
+
+      useEffect(() => {
+        let alive = true
+        fetch(pluginURL('magpie-balance/settings'), {
+          credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
+        }).then((r) => r.json()).then((d) => {
+          if (!alive) return
+          setInfo(d)
+          setGateway(d.gateway || '')
+        }).catch(() => {})
+        return () => { alive = false }
+      }, [])
+
+      const onSave = async () => {
+        setBusy(true); setMessage('')
+        try {
+          const body = { gateway }
+          if (apiKey.trim()) body.apiKey = apiKey.trim()
+          const res = await fetch(pluginURL('magpie-balance/settings'), {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify(body),
+          })
+          const data = await res.json().catch(() => ({}))
+          if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`)
+          setInfo((prev) => ({ ...(prev || {}), ...(data.info || {}), gateway: data.gateway || gateway }))
+          setApiKey('')
+          setMessage(`${t('saved')}${data.gateway ? ` · ${data.gateway}` : ''}`)
+          void load(false)
+        } catch (e) {
+          setMessage(`${t('saveFail')}: ${e?.message || String(e)}`)
+        } finally { setBusy(false) }
+      }
+
+      const keyText = info
+        ? `${info.key?.configured ? t('keySet') : t('keyNotSet')}${info.key?.source ? ` · ${t('keySource')}: ${info.key.source}` : ''}`
+        : t('loading')
+
+      return h('div', { className: 'mbb-set' },
+        styles,
+        h('div', { className: 'mbb-dtitle' }, t('settingsTitle')),
+        h('div', { className: 'mbb-sethint' }, t('settingsDesc')),
+        h('div', { className: 'mbb-setrow', style: { marginTop: 16 } },
+          h('label', { className: 'mbb-setlabel' }, t('gatewayLabel')),
+          h('input', {
+            className: 'mbb-setinput', type: 'text', value: gateway,
+            placeholder: t('gatewayPlaceholder'),
+            onChange: (e) => setGateway(e.target.value),
+          }),
+          h('div', { className: 'mbb-sethint' }, info ? `当前：${info.gateway || ''}${info.gatewayFromEnv ? ` (${t('sourceEnv')})` : ''}` : '')),
+        h('div', { className: 'mbb-setrow' },
+          h('label', { className: 'mbb-setlabel' }, t('keyLabel')),
+          h('input', {
+            className: 'mbb-setinput', type: 'password', value: apiKey,
+            placeholder: t('keyPlaceholder'), autoComplete: 'off',
+            onChange: (e) => setApiKey(e.target.value),
+          }),
+          h('div', { className: 'mbb-setstatus', style: { marginTop: 6 } }, `${t('keyStatus')}: ${keyText}`),
+        ),
+        h('div', { className: 'mbb-sethint' }, t('note')),
+        message && h('div', { className: message.startsWith(t('saveFail')) ? 'mbb-err' : 'mbb-sethint mbb-setok', role: 'status' }, message),
+        h('div', { style: { display: 'flex', gap: 8, marginTop: 14 } },
+          h('button', {
+            type: 'button', className: 'mbb-btn', disabled: busy,
+            onClick: () => { void onSave() },
+          }, busy ? t('saving') : t('save')),
+          h('button', {
+            type: 'button', className: 'mbb-btn', disabled: busy || !gateway,
+            onClick: () => { setGateway(''); void (async () => {
+              setBusy(true)
+              try {
+                const res = await fetch(pluginURL('magpie-balance/settings'), {
+                  method: 'POST', credentials: 'same-origin',
+                  headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                  body: JSON.stringify({ gateway: '' }),
+                })
+                const data = await res.json().catch(() => ({}))
+                if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`)
+                setInfo((prev) => ({ ...(prev || {}), ...(data.info || {}), gateway: data.gateway || '' }))
+                setMessage(t('saved'))
+                void load(false)
+              } catch (e) { setMessage(`${t('saveFail')}: ${e?.message || String(e)}`) }
+              finally { setBusy(false) }
+            })() },
+          }, t('clear')),
+        ),
+      )
+    }
+
     function SessionProbe({ routeSessionId }) {
       useEffect(() => {
         const next = typeof routeSessionId === 'string' && routeSessionId ? routeSessionId : null
@@ -388,6 +506,13 @@ window.__ModuleLoader__.load({
           ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'magpie-balance.detail', locale: NS, inject: face }, DetailModal))
           // Session-scoped slot: its inject receives the current conversation's session id.
           // A null renderer captures it without drawing anything in the composer.
+          ctx.slots.inject('settings.section', () => ctx.slots.register({
+            name: 'settings.section',
+            id: 'magpie-balance',
+            order: 90,
+            label: () => t('settingsNav'),
+            locale: NS,
+          }, SettingsPage))
           ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
             name: 'conversation.composer.dock',
             id: 'magpie-balance.session-probe',

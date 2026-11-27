@@ -109,9 +109,30 @@ git clone https://github.com/Apcan/magpie-balance-bundle.git
 
 ---
 
+## 设置页面（推荐）
+
+安装后在 DSH **设置** 中会出现一个独立的「Magpie 余额」页面，含两个字段：
+
+| 字段 | 说明 |
+|---|---|
+| **网关地址** | 留空保存即清除覆盖，恢复默认逻辑：`config.gateway` → 环境变量 `MAGPIE_GATEWAY` → 内置默认 `http://127.0.0.1:3425`。 |
+| **API Key** | 留空不修改；填入新值会写入 DSH 凭据引用 `MAGPIE_API_KEY`（`credentials.set`）。设置页只显示"已配置/未配置/来源"，**永不显示 Key 本身**。 |
+
+- 网关地址通过 `ctx.get('configEditor').edit()` 写入 profile 配置层，保存后插件重载生效；不手写 `cordis.patch.yml`。
+- API Key 只走凭据服务，不进配置文件、不进仓库、不进浏览器响应。清除 Key 用 `credentials.unset()`，之后回退到环境变量/`.credentials.yaml`。
+- 不想用设置页也可以直接改配置/凭据，效果一致。
+
+### 当前 API Key 的取值顺序（默认逻辑）
+
+1. `ctx.get('credentials').resolve('MAGPIE_API_KEY')` —— DSH credential ref（正常路径，本机 `$DSH_HOME/.credentials.yaml` 的 `refs:`）；
+2. 环境变量 `MAGPIE_API_KEY`；
+3. 直接读 `$DSH_HOME/.credentials.yaml` 的 `refs:` 段。
+
+**发布的代码/仓库里没有任何 Key 值**，只有引用名 `MAGPIE_API_KEY`。设置页写入的 Key 也只存在本机 DSH 凭据里。
+
 ## 配置
 
-插件配置写在 profile 的 `cordis.patch.yml`（或 DSH 的设置界面，取决于你的版本）：
+配置可以通过上面的设置页面修改，也可以写在 profile 的 `cordis.patch.yml`：
 
 ```yaml
 - id: magpie-balance
@@ -154,6 +175,8 @@ git clone https://github.com/Apcan/magpie-balance-bundle.git
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
+| GET | `/magpie-balance/settings` | 设置页读取：当前网关、Key 是否配置/来源（不含值） |
+| POST | `/magpie-balance/settings` | 保存设置：`{"gateway":"…","apiKey":"…"}`（空网关清除覆盖；空 Key 不改） |
 | GET | `/magpie-balance/health` | 状态：`pollMs`、`gateway`、`session`、缓存信息、`keyConfigured` |
 | GET | `/magpie-balance/snapshot` | 路由 + 分组积分 + 今日用量（使用当前/最后会话） |
 | GET | `/magpie-balance/snapshot?session=<id>` | 指定会话的路由 |
