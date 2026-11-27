@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Magpie balance widget",
+    "description": "Shows Magpie account balances in the sidebar foot (bottom-left): auto-refreshes every 60 seconds with a remaining-credit progress bar and a manual refresh icon. Click the widget for a detail modal with per-account quota windows and today's usage. The gateway key is read by the Host from the DSH credential MAGPIE_API_KEY and never reaches the browser."
+  }
+}

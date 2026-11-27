@@ -1,0 +1,33 @@
+{
+  "name": "@local/magpie-balance",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Magpie balance widget in the sidebar foot: auto-refreshes every minute, shows a remaining-credit progress bar, a manual refresh icon, and a detail modal with per-account balances and today's usage.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md",
+    "locale/*.json",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  }
+}
