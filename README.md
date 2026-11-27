@@ -1,0 +1,222 @@
+# Magpie 余额小组件（DSH 插件）
+
+> 在 DeepSeek Harness（DSH）Web 左下角实时显示 **当前会话的实际路由模型 / 上游提供方**，以及该账号的 **积分余额**；每 10 秒自动刷新，带手动刷新按钮和按来源分组的详情弹窗。
+
+这是一个 DSH **UI 插件**（bundle），不是技能。安装后无需任何手动操作——左下角侧栏底部会出现一个小卡片。
+
+---
+
+## 功能
+
+- **实际路由**：按当前会话查询 Magpie 网关 `/v1/magpie/route?session=<当前会话>`，解析真实落点模型，例如 `opencode-zen-free/hy4-flash-free`，并自动映射出实际提供方 / 上游账号（如 `OpenCode Zen Free`）。查询逻辑与 DSH 自带的 `dsh-magpie-route` 插件一致：**按会话**取路由，不是取全局最后一次请求。
+- **侧栏小组件**（左下角）：
+  - 第一行：圆形图标 + 来源账号 + 套餐标签 + 刷新按钮；
+  - 第二行：`实际路由 → <真实模型>`；
+  - 下面几行：该账号的积分窗口，格式为 `额度名 · 进度条 · 用量/上限 · 已用% · 重置/耗尽时间`；
+  - 该账号查不到积分时显示「暂无积分」。
+- **自动刷新**：路由每 **10 秒** 刷新一次；配额在 Host 侧缓存 **60 秒**，避免频繁请求上游。刷新图标可强制立即刷新（绕过缓存）。
+- **详情弹窗**：点击小组件弹出，按**来源分组**展示——每个来源显示「N 个账号」，每个账号列出自己的积分窗口；底部附今日用量统计（调用数 / 错误 / 积分 / 成本 / token）和网关状态行。**查不到积分或查询失败的账号直接不展示**，不编造数字。
+- **折叠侧栏**：侧栏收成图标栏时，小组件显示一个圆环百分比，提示文字仍含实际路由。
+- **安全**：网关密钥只存在于 DSH credential ref `MAGPIE_API_KEY`，由 Host 端解析后经同源路由访问网关；浏览器代码与响应中都不含密钥。同源校验（跨域 403）+ 10 秒请求超时。
+
+## 效果示意
+
+```
+左下角小卡片
+┌──────────────────────────────────┐
+│ ✓  OpenCode Zen Free   Free plan │  ↻
+│ 实际路由  opencode-zen-free/hy4-flash-free
+│ 暂无积分                          │
+└──────────────────────────────────┘
+```
+
+点击后弹窗（按来源分组）：
+
+```
+Magpie 路由与用量
+实际路由  opencode-zen-free/hy4-flash-free
+来源
+┌─ WorkBuddy            1 个账号 ─────────┐
+│ ~.~hei/// · Free plan                   │
+│ 积分      ██████████  500/500 · 已用100% · 3天后重置
+│ 额外积分   █           431.82/3800 · 已用11.4%
+└─────────────────────────────────────────┘
+┌─ 商汤小浣熊           1 个账号 ──────────┐
+│ 151****0605 · Free                      │
+│ 每日额度  ████        1208/2100 · 已用57.5%
+└─────────────────────────────────────────┘
+今日用量  421 次调用 / 2 错误 / 407 积分 / $0.000
+```
+
+> 说明：以上数字为真实接口返回示例，随账号状态变化；未检测到的项不会显示。
+
+---
+
+## 前置条件
+
+1. **DSH Web** 已安装并运行（本文基于 `0.2.2-rc.5`，profile 名 `web`）。
+2. Magpie 网关可访问，默认 `http://127.0.0.1:3425`，并已配置某个 provider 走该网关（例如 `providers.magpie.baseURL`）。
+3. DSH 的 credential refs 中已设置网关密钥 `MAGPIE_API_KEY`（即在 `$DSH_HOME/.credentials.yaml` 的 `refs:` 下）。插件**不存放、不回显**该密钥。
+   - 校验方式：安装后访问 `/magpie-balance/health`，返回中 `keyConfigured` 应为 `true`。
+
+> 没有密钥也能装；只是取不到数据，health 里会显示 `keyConfigured:false`。
+
+---
+
+## 安装到 DSH
+
+### 方法一：插件管理器（推荐）
+
+1. 打开 DSH Web → 顶部 **插件（Plugins）** → **发现 / 添加插件（Add plugin）**。
+2. 填入本仓库地址：
+
+   ```
+   https://github.com/Apcan/magpie-balance-bundle
+   ```
+
+   > DSH 的插件管理器接受托管 Git 仓库 URL（`https://<host>/<owner>/<repo>`）、`git+https://…`、`github:` 等简写，也接受本地绝对路径。
+
+3. 点击安装。插件会注册为 `@local/magpie-balance`，无需重启即可生效（新装 bundle 通常经 HMR 直接激活；若左下角没出现，刷新页面）。
+4. 在插件列表确认 `Magpie 余额小组件` 为启用状态。
+
+### 方法二：命令行 / Agent 工具
+
+在 DSH 会话里让 Agent 执行（或你自己在有 `plugin_manager` 的环境执行）：
+
+```
+install_bundle  target = https://github.com/Apcan/magpie-balance-bundle
+```
+
+若用 Agent 的工具接口，等价于：
+
+```js
+plugin_manager({ action: "install_bundle", target: "https://github.com/Apcan/magpie-balance-bundle" })
+```
+
+### 方法三：本地目录 / 开发调试
+
+```sh
+# 克隆到工作区
+git clone https://github.com/Apcan/magpie-balance-bundle.git
+
+# 用插件管理器安装本地目录（target 必须是绝对路径）
+# install_bundle target = /absolute/path/to/magpie-balance-bundle
+```
+
+本地开发时注意：以 `link:` 方式安装的包，改动 `index.js` / `client.js` **不会**触发 HMR 重载（新装 link 包不在 HMR 监听内）。需要让 profile 的 `cordis.patch.yml` 发生一次变更（例如加一行注释）来触发重载；或移除后重新安装。
+
+> 镜像仓库（内网可达时也可用）：`https://gita.apcan.cn/apcan/magpie-balance-bundle.git`，内容与 GitHub 同步。
+
+---
+
+## 配置
+
+插件配置写在 profile 的 `cordis.patch.yml`（或 DSH 的设置界面，取决于你的版本）：
+
+```yaml
+- id: magpie-balance
+  name: '@local/magpie-balance'
+  config:
+    pollMs: 10000                    # 客户端轮询 / Host 刷新间隔，最小 5000
+    gateway: http://127.0.0.1:3425   # Magpie 网关地址，可被环境变量 MAGPIE_GATEWAY 覆盖
+```
+
+| 配置项 | 默认值 | 说明 |
+|---|---|---|
+| `pollMs` | `10000` | 路由刷新间隔（毫秒）。配额在 Host 独立缓存 60 秒。 |
+| `gateway` | `http://127.0.0.1:3425` | Magpie 网关根地址。 |
+
+---
+
+## 工作原理
+
+插件由 Host 半部分和 Client 半部分组成：
+
+- **Host（`index.js`）**
+  - 通过 `ctx.get('credentials').resolve('MAGPIE_API_KEY')` 解析密钥（带环境变量与 `.credentials.yaml` 兜底）。
+  - 注册同源路由 `/magpie-balance/{health,snapshot}`；跨域返回 403，非 GET/HEAD 返回 405。
+  - `snapshot` 接受 `?session=<id>`：优先用客户端传入的当前会话查询 `/v1/magpie/route?session=<id>`，否则回退到最后一次在请求头里看到的会话。
+  - 用 `/v1/magpie/quotas` 取各账号额度、`/v1/magpie/usage?period=today` 取今日用量、`/v1/models` 的 `owned_by` 辅助把模型映射到账号来源。
+  - 构建「按来源分组」的数据，**跳过**无额度窗口或带 `error` 的账号。
+  - 定时器用 `ctx.effect` 托管，`globalThis` 单例守卫防止热重载残留多个定时器。
+
+- **Client（`client.js`）**
+  - 在会话级插槽 `conversation.composer.dock` 注入一个不渲染的 `SessionProbe`，拿到当前会话 ID（这就是按会话取路由的关键）。
+  - 在 `sidebar.footer.action` 插槽渲染左下角小组件；在 `shell.overlay` 插槽渲染详情弹窗。
+  - 组件内样式用 `<style>` 元素随组件挂载/卸载；颜色全部使用 DSH 主题 token `--dsw-alias-*`（带回退值）。
+  - 不引入任何 DSH Client 包，直接 `require('react')`。
+
+---
+
+## HTTP 接口
+
+均以同源方式从 DSH Web 根路径访问：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/magpie-balance/health` | 状态：`pollMs`、`gateway`、`session`、缓存信息、`keyConfigured` |
+| GET | `/magpie-balance/snapshot` | 路由 + 分组积分 + 今日用量（使用当前/最后会话） |
+| GET | `/magpie-balance/snapshot?session=<id>` | 指定会话的路由 |
+| GET | `/magpie-balance/snapshot?fresh=1` | 绕过配额缓存强制刷新 |
+
+返回示例（节选）：
+
+```json
+{
+  "ok": true,
+  "route": {
+    "empty": false,
+    "model": "opencode-zen-free/hy4-flash-free",
+    "served": "hy4-flash-free",
+    "sourceName": "OpenCode Zen Free",
+    "account": { "provider": "opencode-zen-free", "windows": [] }
+  },
+  "groups": [
+    { "name": "WorkBuddy", "count": 1, "accounts": [{ "windows": [ /* ... */ ] }] }
+  ],
+  "usage": { "calls": 421, "errors": 2, "credits": 407 },
+  "fetchedAt": 1795777075666
+}
+```
+
+---
+
+## 故障排查
+
+| 现象 | 可能原因 / 处理 |
+|---|---|
+| 左下角没有小组件 | 插件未启用；刷新页面；确认 `sidebar.footer.action` 插槽在你的 DSH 版本存在（本插件基于 `0.2.2-rc.5`）。 |
+| 显示「暂无路由」 | 当前会话还没有 magpie 请求记录。发一条消息触发一次路由后再看。 |
+| 路由显示但积分是「暂无积分」 | 该账号没有额度窗口，或额度查询失败——按设计不展示。可点开弹窗看其它账号。 |
+| `health` 里 `keyConfigured:false` | 在 `$DSH_HOME/.credentials.yaml` 的 `refs:` 下添加 `MAGPIE_API_KEY`。 |
+| 网关不可达 | 确认 Magpie 在 `gateway` 配置的地址运行；**注意 key 必须与网关一致**。 |
+| 修改代码后不生效 | link 安装的包不在 HMR 监听内；改一次 profile 的 `cordis.patch.yml` 触发重载，或移除后重装。 |
+| 弹窗背景透明 / 布局错乱 | 确认浏览器加载了最新 `client.js`（强制刷新页面）；样式走主题 token，主题异常时会用回退色。 |
+
+---
+
+## 目录结构
+
+```
+magpie-balance-bundle/
+├── package.json          # bundle 清单：patch + client 入口 + 导出
+├── cordis.patch.yml      # 插件注册行与默认配置
+├── index.js              # Host 半：同源路由、密钥解析、路由/额度聚合、定时器
+├── client.js             # Client 半：SessionProbe + 小组件 + 弹窗
+├── locale/
+│   ├── zh.json           # 中文元数据（插件列表显示名/描述）
+│   └── en.json           # 英文元数据
+├── icon.svg              # 插件图标
+├── README.md             # 本文档
+└── .gitignore
+```
+
+---
+
+## 卸载
+
+在插件管理器中禁用并移除 `@local/magpie-balance` 即可；不会修改你的 DSH 配置或网关数据。
+
+## 许可
+
+MIT。仅供个人/自用场景，按你所在服务的条款使用。
