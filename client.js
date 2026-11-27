@@ -34,7 +34,7 @@ window.__ModuleLoader__.load({
         keyStatus: 'API Key 状态', keySet: '已配置', keyNotSet: '未配置', keySource: '来源',
         sourceStored: '已存储', sourceEnv: '环境变量',
         save: '保存设置', saved: '已保存', saving: '保存中…', clear: '清除网关覆盖',
-        saveFail: '保存失败', note: '注意：API Key 只保存在本机 DSH 凭据中，不写入插件配置，也不会上传到任何仓库。',
+        saveFail: '保存失败', clearKey: '清除 Key', note: '注意：API Key 只保存在本机 DSH 凭据中，不写入插件配置，也不会上传到任何仓库。',
       },
       en: {
         title: 'Magpie balance', panel: 'Magpie balance',
@@ -61,7 +61,7 @@ window.__ModuleLoader__.load({
         keyStatus: 'API key status', keySet: 'Configured', keyNotSet: 'Not configured', keySource: 'Source',
         sourceStored: 'stored', sourceEnv: 'environment',
         save: 'Save settings', saved: 'Saved', saving: 'Saving…', clear: 'Clear gateway override',
-        saveFail: 'Save failed', note: 'Note: the API key is stored only in local DSH credentials, never in plugin config or any repository.',
+        saveFail: 'Save failed', clearKey: 'Clear key', note: 'Note: the API key is stored only in local DSH credentials, never in plugin config or any repository.',
       },
     }
     let t = (key) => STRINGS.zh[key] || STRINGS.en[key] || key
@@ -473,6 +473,24 @@ window.__ModuleLoader__.load({
               finally { setBusy(false) }
             })() },
           }, t('clear')),
+          h('button', {
+            type: 'button', className: 'mbb-btn', disabled: busy || !info?.key?.configured,
+            onClick: () => { void (async () => {
+              setBusy(true); setMessage('')
+              try {
+                const res = await fetch(pluginURL('magpie-balance/settings'), {
+                  method: 'POST', credentials: 'same-origin',
+                  headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                  body: JSON.stringify({ apiKey: '' }),
+                })
+                const data = await res.json().catch(() => ({}))
+                if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`)
+                setInfo((prev) => ({ ...(prev || {}), ...(data.info || {}) }))
+                setApiKey(''); setMessage(t('saved')); void load(false)
+              } catch (e) { setMessage(`${t('saveFail')}: ${e?.message || String(e)}`) }
+              finally { setBusy(false) }
+            })() },
+          }, t('clearKey')),
         ),
       )
     }

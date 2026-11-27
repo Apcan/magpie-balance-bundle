@@ -109,45 +109,89 @@ git clone https://github.com/Apcan/magpie-balance-bundle.git
 
 ---
 
-## 设置页面（推荐）
+## 配置方式（三种，任选其一）
 
-安装后在 DSH **设置** 中会出现一个独立的「Magpie 余额」页面，含两个字段：
+插件有两个可配置项：**网关地址** 和 **API Key**。三者可以混用，优先级从高到低是：
 
-| 字段 | 说明 |
-|---|---|
-| **网关地址** | 留空保存即清除覆盖，恢复默认逻辑：`config.gateway` → 环境变量 `MAGPIE_GATEWAY` → 内置默认 `http://127.0.0.1:3425`。 |
-| **API Key** | 留空不修改；填入新值会写入 DSH 凭据引用 `MAGPIE_API_KEY`（`credentials.set`）。设置页只显示"已配置/未配置/来源"，**永不显示 Key 本身**。 |
+```
+设置页保存 / profile 配置覆盖  >  环境变量  >  内置默认值
+```
 
-- 网关地址通过 `ctx.get('configEditor').edit()` 写入 profile 配置层，保存后插件重载生效；不手写 `cordis.patch.yml`。
-- API Key 只走凭据服务，不进配置文件、不进仓库、不进浏览器响应。清除 Key 用 `credentials.unset()`，之后回退到环境变量/`.credentials.yaml`。
-- 不想用设置页也可以直接改配置/凭据，效果一致。
+| 配置项 | 默认值 | 环境变量 | 凭据引用 |
+|---|---|---|---|
+| 网关地址 | `http://127.0.0.1:3425` | `MAGPIE_GATEWAY` | — |
+| API Key | 无 | `MAGPIE_API_KEY` | `MAGPIE_API_KEY` |
 
-### 当前 API Key 的取值顺序（默认逻辑）
+> **API Key 的特殊规则**：DSH 凭据服务里已存储的值**优先于环境变量**。也就是 `.credentials.yaml` 里一旦有 `MAGPIE_API_KEY`，启动时的 `MAGPIE_API_KEY=xxx dsh` 就不生效；要先 `unset`（设置页无法清除，见下文）或删掉该 ref，环境变量才会生效。
 
-1. `ctx.get('credentials').resolve('MAGPIE_API_KEY')` —— DSH credential ref（正常路径，本机 `$DSH_HOME/.credentials.yaml` 的 `refs:`）；
-2. 环境变量 `MAGPIE_API_KEY`；
-3. 直接读 `$DSH_HOME/.credentials.yaml` 的 `refs:` 段。
+---
 
-**发布的代码/仓库里没有任何 Key 值**，只有引用名 `MAGPIE_API_KEY`。设置页写入的 Key 也只存在本机 DSH 凭据里。
+### 方式一：设置页面（最省事，推荐）
 
-## 配置
+1. 打开 DSH Web → 左下角 **设置**（齿轮）。
+2. 在左侧导航找到 **Magpie 余额** 页。
+3. 两个字段：
+   - **网关地址**：填新地址并点保存；点 **清除网关覆盖** 则删掉 profile 里的覆盖，回退到环境变量/内置默认。
+   - **API Key**：留空 = 不修改；填新值 = 写入 DSH 凭据 `MAGPIE_API_KEY`（`credentials.set`）。页面只显示「已配置/来源」，**不显示 Key 本身**。
+4. 保存网关后插件会重载生效；保存 Key 立即生效（每次请求都重新解析凭据）。
 
-配置可以通过上面的设置页面修改，也可以写在 profile 的 `cordis.patch.yml`：
+说明：
+- 网关地址通过 `ctx.get('configEditor').edit()` 写入 profile 配置层，**不会**手写你的 `cordis.patch.yml`。
+- API Key **只进凭据服务**，不进配置文件、不进浏览器响应、不进任何仓库。
+- 设置页有「清除 Key」按钮（内部走 `credentials.unset()`）；清除后回退到环境变量/凭据文件。
+
+### 方式二：环境变量（适合容器 / CI / 不想落盘）
+
+在**启动 DSH 进程之前**设置，改完需要重启或触发插件重载：
+
+```sh
+export MAGPIE_GATEWAY=http://127.0.0.1:3425   # 网关地址
+export MAGPIE_API_KEY='你的网关key'            # 仅当凭据 ref 未设置时才生效
+```
+
+- 网关：插件加载时读 `process.env.MAGPIE_GATEWAY`，优先级高于内置默认、低于设置页/config 覆盖。
+- Key：`resolve('MAGPIE_API_KEY')` 内部会读环境变量；但如上所述，凭据里已存值时环境变量被遮蔽。
+- 验证：`GET /magpie-balance/settings` 的 `gatewayFromEnv` 为 `true`、`key.source` 为 `env` 时，说明走的是环境变量。
+
+### 方式三：配置文件 / 凭据文件（适合脚本化、批量部署）
+
+**网关地址**：用插件管理器或 `configEditor` 写入 profile 的配置层，例如在 profile 的 `cordis.patch.yml` 加一条覆盖行：
 
 ```yaml
 - id: magpie-balance
-  name: '@local/magpie-balance'
+  name: "@local/magpie-balance"
   config:
-    pollMs: 10000                    # 客户端轮询 / Host 刷新间隔，最小 5000
-    gateway: http://127.0.0.1:3425   # Magpie 网关地址，可被环境变量 MAGPIE_GATEWAY 覆盖
+    pollMs: 10000
+    gateway: http://127.0.0.1:3425
 ```
 
-| 配置项 | 默认值 | 说明 |
-|---|---|---|
-| `pollMs` | `10000` | 路由刷新间隔（毫秒）。配额在 Host 独立缓存 60 秒。 |
-| `gateway` | `http://127.0.0.1:3425` | Magpie 网关根地址。 |
+- `pollMs`（默认 10000，最小 5000）：客户端轮询 / Host 刷新间隔。配额在 Host 另有 60 秒缓存，不会每次都打网关。
+- 改完触发一次插件重载；`link:` 安装的包不在 HMR 监听内，单纯改文件不会自动生效。
+- 删除 `gateway` 这一行即恢复默认链（环境变量 → 内置地址）。
 
----
+**API Key**：放进 DSH 凭证文件 `$DSH_HOME/.credentials.yaml` 的 `refs:` 段：
+
+```yaml
+refs:
+  MAGPIE_API_KEY: 你的网关key
+```
+
+- 这是凭据服务管理的存储，设置页写入的 Key 也落在这里。
+- 清除：设置页「清除 Key」按钮，或凭据服务的 `credentials.unset('MAGPIE_API_KEY')`，或直接删掉上面这一行。
+
+### 关于缓存
+
+- **配额缓存**：Host 侧内存缓存 60 秒，`/snapshot?fresh=1`（设置页/刷新图标的"立即刷新"）会绕过它强制重取。
+- **路由**：按当前会话实时查网关，不缓存；侧栏每 10 秒刷新一次。
+- 网关失败时会保留上一次成功的快照并标注「非最新」，不会把缓存当成实时数据冒充。
+
+### 当前取值的完整顺序
+
+**网关地址**：profile 配置 / 设置页保存 → `MAGPIE_GATEWAY` → `http://127.0.0.1:3425`
+
+**API Key**：DSH 凭据 ref（`.credentials.yaml`，含设置页写入）→ 环境变量 `MAGPIE_API_KEY` → 直接读 `.credentials.yaml` 的 `refs:`
+
+**发布的代码/仓库里没有任何 Key 值**，只有引用名 `MAGPIE_API_KEY`。设置页写入的 Key 也只存在本机 DSH 凭据里。
 
 ## 工作原理
 
